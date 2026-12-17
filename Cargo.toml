@@ -32,8 +32,10 @@ clap = { version = "4.6", features = ["derive"] }
 ctrlc = { version = "3.5", features = ["termination"] }
 # Smithay's safe KMS bindings (modesetting, dumb buffers, page flips) for kms-bench.
 drm = "0.15"
-# Raw syscalls (poll(2) over several DRM fds at once).
+# Raw syscalls: poll(2), SOCK_SEQPACKET + SCM_RIGHTS, memfd, eventfd, mmap.
 libc = "0.2"
+# Error enums of the library crates.
+thiserror = "2"
 
 # evdi-shim runs inside DisplayLinkManager: a Rust panic must never unwind across its C ABI.
 [profile.dev]

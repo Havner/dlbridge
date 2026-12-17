@@ -8,3 +8,8 @@ publish.workspace = true
 
 [dependencies]
 dlbridge-proto = { path = "../dlbridge-proto" }
+thiserror.workspace = true
+
+[dev-dependencies]
+clap.workspace = true
+ctrlc.workspace = true

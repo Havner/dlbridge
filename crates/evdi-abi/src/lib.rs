@@ -63,7 +63,7 @@ pub struct EvdiRect {
 
 /// `struct evdi_mode`: what the compositor set, delivered by `mode_changed_handler`.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EvdiMode {
     pub width: c_int,
     pub height: c_int,

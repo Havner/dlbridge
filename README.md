@@ -13,7 +13,9 @@ dlbridge replaces the daemon's `libevdi.so.1` with its own implementation, which
 an application over a local socket and shared memory instead. The screens never become monitors,
 and the `evdi` kernel module is not used.
 
-Status: early development, nothing works yet.
+Status: early development. The replacement library and the client library work: both screens of
+the test setup run at their full 60 fps with no compositor involved. See `crates/evdi-shim/doc/`
+for installing the library by hand; packaging comes later.
 
 ## Crates
 

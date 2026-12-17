@@ -14,3 +14,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 dlbridge-proto = { path = "../dlbridge-proto" }
+evdi-abi = { path = "../evdi-abi" }
+libc.workspace = true

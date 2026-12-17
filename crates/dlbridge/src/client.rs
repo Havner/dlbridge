@@ -10,6 +10,7 @@ use dlbridge_proto::protocol::*;
 use dlbridge_proto::sys::{Seqpacket, Shm, wait_readable};
 
 use crate::error::{Error, Result};
+use crate::waker::Waker;
 
 /// How long the shim has to greet a new connection.
 const HELLO_TIMEOUT_MS: i32 = 2000;
@@ -29,6 +30,7 @@ pub enum Event {
 pub struct Screen {
     id: u32,
     serial: String,
+    port: String,
     width: u32,
     height: u32,
     stride: u32,
@@ -46,6 +48,12 @@ impl Screen {
     /// USB serial of the device: identifies the physical screen across replugs and ports.
     pub fn serial(&self) -> &str {
         &self.serial
+    }
+
+    /// USB port path of the device (`<bus>-<port>[.<port>...]`, e.g. `2-9.3`): identifies the
+    /// socket it is plugged into, whatever device that is.
+    pub fn port(&self) -> &str {
+        &self.port
     }
 
     pub fn width(&self) -> u32 {
@@ -88,7 +96,7 @@ impl Client {
     pub fn connect_to(path: &Path) -> Result<Client> {
         let sock = Seqpacket::connect(path)
             .map_err(|source| Error::Connect { path: path.to_owned(), source })?;
-        if !wait_readable(sock.as_fd(), HELLO_TIMEOUT_MS)? {
+        if !wait_readable([sock.as_fd()], HELLO_TIMEOUT_MS)?[0] {
             return Err(Error::Protocol("no greeting from the shim".into()));
         }
         let mut buf = [0u8; MAX_MESSAGE];
@@ -109,12 +117,23 @@ impl Client {
         Ok(Client { sock, screens: BTreeMap::new() })
     }
 
-    /// Wait up to `timeout` (`None` = forever) for the shim, then handle everything it sent.
-    /// Returns empty on timeout or when interrupted by a signal.
-    pub fn poll(&mut self, timeout: Option<Duration>) -> Result<Vec<Event>> {
+    /// Wait up to `timeout` (`None` = forever) for the shim, or until `waker` is woken, then
+    /// handle everything the shim sent. Returns empty on timeout, on a wake with nothing from the
+    /// shim, or when interrupted by a signal.
+    pub fn poll(&mut self, timeout: Option<Duration>, waker: Option<&Waker>) -> Result<Vec<Event>> {
         let ms = timeout.map_or(-1, |t| t.as_millis().min(i32::MAX as u128) as i32);
         let mut events = Vec::new();
-        if !wait_readable(self.sock.as_fd(), ms)? {
+        let shim = match waker {
+            Some(w) => {
+                let [shim, woken] = wait_readable([self.sock.as_fd(), w.event().as_fd()], ms)?;
+                if woken {
+                    w.event().drain();
+                }
+                shim
+            }
+            None => wait_readable([self.sock.as_fd()], ms)?[0],
+        };
+        if !shim {
             return Ok(events);
         }
         let mut buf = [0u8; MAX_MESSAGE];
@@ -196,7 +215,8 @@ fn new_screen(m: &ScreenAdded, fd: BorrowedFd) -> Result<Screen> {
     let shm = Shm::map(fd, buffer_size * BUFFERS as usize)?;
     Ok(Screen {
         id: m.screen,
-        serial: m.serial_str(),
+        serial: text_str(&{ m.serial }),
+        port: text_str(&{ m.port }),
         width,
         height,
         stride,

@@ -1,5 +1,6 @@
 //! The transport both ends share: a `SOCK_SEQPACKET` Unix socket that carries one message per
-//! packet plus at most one file descriptor (`SCM_RIGHTS`), and a shared-memory mapping.
+//! packet plus at most one file descriptor (`SCM_RIGHTS`), a shared-memory mapping, and an eventfd
+//! (the shim's per-screen event fd, the client's waker).
 //!
 //! Thin, safe wrappers over the syscalls (std has no seqpacket sockets nor fd passing). Every fd is
 //! close-on-exec; received fds arrive as `OwnedFd`, so unwanted ones are closed by dropping them.
@@ -232,15 +233,51 @@ pub fn set_access(path: &Path, mode: libc::mode_t, group: Option<&str>) -> io::R
     Ok(())
 }
 
-/// Wait up to `timeout_ms` (-1 = forever) for `fd` to become readable. False on timeout; EINTR
-/// counts as a timeout, so a signal lets the caller's loop check its stop flag.
-pub fn wait_readable(fd: BorrowedFd, timeout_ms: i32) -> io::Result<bool> {
-    let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    // SAFETY: one valid pollfd.
-    match cvt(unsafe { libc::poll(&mut pfd, 1, timeout_ms) }) {
-        Ok(n) => Ok(n > 0),
-        Err(e) if e.kind() == io::ErrorKind::Interrupted => Ok(false),
+/// Wait up to `timeout_ms` (-1 = forever) for any of `fds` to become readable; returns which are.
+/// All false on timeout; EINTR counts as a timeout, so a signal lets the caller's loop check its
+/// stop flag.
+pub fn wait_readable<const N: usize>(
+    fds: [BorrowedFd; N],
+    timeout_ms: i32,
+) -> io::Result<[bool; N]> {
+    let mut pfds =
+        fds.map(|fd| libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 });
+    // SAFETY: `N` valid pollfds.
+    match cvt(unsafe { libc::poll(pfds.as_mut_ptr(), N as libc::nfds_t, timeout_ms) }) {
+        Ok(_) => Ok(pfds.map(|p| p.revents != 0)),
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => Ok([false; N]),
         Err(e) => Err(e),
+    }
+}
+
+/// An eventfd: readable while signalled, from any thread.
+pub struct EventFd(OwnedFd);
+
+impl EventFd {
+    pub fn new() -> io::Result<EventFd> {
+        // SAFETY: plain syscall; a non-negative result is a fresh fd we own.
+        let fd = cvt(unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) })?;
+        Ok(EventFd(unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
+    /// Make the fd readable (until `drain`).
+    pub fn signal(&self) {
+        let one: u64 = 1;
+        // SAFETY: writes 8 bytes from a live u64. Can only fail on counter overflow (never).
+        unsafe { libc::write(self.0.as_raw_fd(), (&raw const one).cast(), 8) };
+    }
+
+    /// Reset to not readable.
+    pub fn drain(&self) {
+        let mut n: u64 = 0;
+        // SAFETY: reads 8 bytes into a live u64; EAGAIN when not signalled is fine.
+        unsafe { libc::read(self.0.as_raw_fd(), (&raw mut n).cast(), 8) };
+    }
+}
+
+impl AsFd for EventFd {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
     }
 }
 
@@ -302,5 +339,21 @@ impl Drop for Shm {
     fn drop(&mut self) {
         // SAFETY: unmapping exactly what `map` mapped.
         unsafe { libc::munmap(self.ptr.as_ptr().cast(), self.len) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eventfd_wakes_a_wait_until_drained() {
+        let (a, b) = (EventFd::new().unwrap(), EventFd::new().unwrap());
+        assert_eq!(wait_readable([a.as_fd(), b.as_fd()], 0).unwrap(), [false, false]);
+        b.signal();
+        b.signal();
+        assert_eq!(wait_readable([a.as_fd(), b.as_fd()], 0).unwrap(), [false, true]);
+        b.drain();
+        assert_eq!(wait_readable([a.as_fd(), b.as_fd()], 0).unwrap(), [false, false]);
     }
 }

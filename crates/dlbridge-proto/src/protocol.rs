@@ -19,7 +19,7 @@
 //! return `None` for anything else, never panic.
 
 /// Bumped on any incompatible change to this module; the client refuses a different version.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Default socket path. The directory comes from the service (systemd `RuntimeDirectory=dlbridge`).
 pub const DEFAULT_SOCKET: &str = "/run/dlbridge/dlbridge.sock";
@@ -30,8 +30,8 @@ pub const SOCKET_ENV: &str = "DLBRIDGE_SOCKET";
 pub const BUFFERS: u32 = 2;
 /// DRM fourcc `XR24`: 32-bit pixels, little-endian bytes B, G, R, unused.
 pub const FORMAT_XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
-/// Bytes of the USB serial field in [`ScreenAdded`], NUL-padded.
-pub const SERIAL_LEN: usize = 32;
+/// Bytes of each text field in [`ScreenAdded`] (serial, port), NUL-padded.
+pub const TEXT_LEN: usize = 32;
 /// Receive buffer size: larger than any message, so an oversized one shows up as truncated.
 pub const MAX_MESSAGE: usize = 128;
 
@@ -121,7 +121,10 @@ pub struct ScreenAdded {
     /// The screen's id in this connection (in every later message about it).
     pub screen: u32,
     /// USB serial of the device, NUL-padded: identifies the physical screen across replugs.
-    pub serial: [u8; SERIAL_LEN],
+    pub serial: [u8; TEXT_LEN],
+    /// USB port path of the device (`<bus>-<port>[.<port>...]`, e.g. `2-9.3`), NUL-padded:
+    /// identifies the socket it is plugged into, whatever device that is.
+    pub port: [u8; TEXT_LEN],
     pub width: u32,
     pub height: u32,
     pub stride: u32,
@@ -129,26 +132,23 @@ pub struct ScreenAdded {
     pub buffers: u32,
     pub buffer_size: u32,
 }
-const _: () = assert!(size_of::<ScreenAdded>() == 64);
+const _: () = assert!(size_of::<ScreenAdded>() == 96);
 unsafe impl Wire for ScreenAdded {
     const MSG: u32 = MSG_SCREEN_ADDED;
 }
 
-impl ScreenAdded {
-    /// The serial as text (up to the first NUL).
-    pub fn serial_str(&self) -> String {
-        let serial = self.serial;
-        let end = serial.iter().position(|&b| b == 0).unwrap_or(SERIAL_LEN);
-        String::from_utf8_lossy(&serial[..end]).into_owned()
-    }
+/// Pack `text` into a fixed text field (cut at [`TEXT_LEN`] bytes, NUL-padded).
+pub fn text_field(text: &str) -> [u8; TEXT_LEN] {
+    let mut field = [0; TEXT_LEN];
+    let n = text.len().min(TEXT_LEN);
+    field[..n].copy_from_slice(&text.as_bytes()[..n]);
+    field
 }
 
-/// Pack `serial` into the fixed field (cut at `SERIAL_LEN`, NUL-padded).
-pub fn serial_field(serial: &str) -> [u8; SERIAL_LEN] {
-    let mut field = [0; SERIAL_LEN];
-    let n = serial.len().min(SERIAL_LEN);
-    field[..n].copy_from_slice(&serial.as_bytes()[..n]);
-    field
+/// A fixed text field as text (up to the first NUL; invalid UTF-8 replaced).
+pub fn text_str(field: &[u8; TEXT_LEN]) -> String {
+    let end = field.iter().position(|&b| b == 0).unwrap_or(TEXT_LEN);
+    String::from_utf8_lossy(&field[..end]).into_owned()
 }
 
 /// shim -> client: the screen is gone; unmap its memory, forget its id.
@@ -234,11 +234,12 @@ mod tests {
     }
 
     #[test]
-    fn serial_padding() {
+    fn text_fields() {
         let added = ScreenAdded {
             msg: MSG_SCREEN_ADDED,
             screen: 1,
-            serial: serial_field("WWIN123"),
+            serial: text_field("WWIN123"),
+            port: text_field("2-9.3"),
             width: 1024,
             height: 768,
             stride: 4096,
@@ -246,7 +247,10 @@ mod tests {
             buffers: BUFFERS,
             buffer_size: 4096 * 768,
         };
-        assert_eq!(added.serial_str(), "WWIN123");
-        assert_eq!(serial_field(&"x".repeat(40)), [b'x'; SERIAL_LEN]);
+        let back = ScreenAdded::from_bytes(added.as_bytes()).unwrap();
+        let (serial, port) = (back.serial, back.port);
+        assert_eq!(text_str(&serial), "WWIN123");
+        assert_eq!(text_str(&port), "2-9.3");
+        assert_eq!(text_field(&"x".repeat(40)), [b'x'; TEXT_LEN]);
     }
 }

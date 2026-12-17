@@ -5,7 +5,8 @@
 //! daemon consumes frames. The white square marks the top-left corner of the native (unrotated)
 //! picture. `--pattern orient` instead tells screens and edges apart where part of the panel is
 //! hidden (a bezel): a solid colour per screen and a differently coloured band on each native
-//! edge (legend printed at start). Ctrl-C disconnects; the shim turns the screens off.
+//! edge (legend printed at start). Ctrl-C disconnects (its handler wakes the poll through a
+//! [`Waker`](dlbridge::Waker)); the shim turns the screens off.
 //!
 //! Run it with `--release`: the patterns are painted pixel by pixel, which in a debug build is
 //! slower than the screens (~11 fps instead of 60), and the drawing then sets the frame rate.
@@ -18,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use clap::{Parser, ValueEnum};
-use dlbridge::{Client, Event, FrameMut};
+use dlbridge::{Client, Event, FrameMut, Waker};
 
 #[derive(Parser)]
 #[command(about = "Show a test pattern on every dlbridge screen and report the frame rate")]
@@ -91,7 +92,7 @@ fn paint(f: &mut FrameMut, id: u32, anim: &mut Anim, pattern: Pattern) {
     anim.frame += 1;
 }
 
-fn run(args: Args, stop: &AtomicBool) -> dlbridge::Result<()> {
+fn run(args: Args, stop: &AtomicBool, waker: &Waker) -> dlbridge::Result<()> {
     let mut client = match &args.socket {
         Some(path) => Client::connect_to(path)?,
         None => Client::connect()?,
@@ -104,12 +105,12 @@ fn run(args: Args, stop: &AtomicBool) -> dlbridge::Result<()> {
     let mut anims: BTreeMap<u32, Anim> = BTreeMap::new();
     let mut last_report = Instant::now();
     while !stop.load(Ordering::Relaxed) {
-        for event in client.poll(Some(Duration::from_millis(100)))? {
+        for event in client.poll(Some(Duration::from_millis(100)), Some(waker))? {
             match event {
                 Event::Added(id) => {
                     if let Some(s) = client.screen(id) {
-                        println!("screen {id}: serial {} {}x{}, orient fill {}",
-                            s.serial(), s.width(), s.height(), fill(id).1);
+                        println!("screen {id}: serial {} port {} {}x{}, orient fill {}",
+                            s.serial(), s.port(), s.width(), s.height(), fill(id).1);
                     }
                     anims.insert(id, Anim { frame: 0, rng: 0x9e37_79b9_7f4a_7c15 ^ id as u64, shown: 0 });
                 }
@@ -144,13 +145,24 @@ fn run(args: Args, stop: &AtomicBool) -> dlbridge::Result<()> {
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    let waker = match Waker::new() {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("pattern: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let stop = Arc::new(AtomicBool::new(false));
-    let flag = stop.clone();
-    if let Err(e) = ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed)) {
+    let (flag, wake) = (stop.clone(), waker.clone());
+    let handler = move || {
+        flag.store(true, Ordering::Relaxed);
+        wake.wake();
+    };
+    if let Err(e) = ctrlc::set_handler(handler) {
         eprintln!("pattern: install Ctrl-C handler: {e}");
         return ExitCode::FAILURE;
     }
-    match run(args, &stop) {
+    match run(args, &stop, &waker) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("pattern: {e}");

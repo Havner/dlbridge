@@ -12,13 +12,17 @@
 //! rotating for a mounted-sideways screen is the app's job.
 //!
 //! Single-threaded and poll-driven: call [`Client::poll`] in a loop, or wait on the client's fd
-//! ([`AsFd`](std::os::fd::AsFd)) in an existing event loop and call `poll` with a zero timeout when it is readable.
+//! ([`AsFd`](std::os::fd::AsFd)) in an existing event loop and call `poll` with a zero timeout
+//! when it is readable. An app whose frames come from another thread hands that thread a
+//! [`Waker`] and passes it to `poll`: the poll then ends when a frame is ready, not on a timer.
 //! Dropping the client disconnects; the shim turns its screens off.
 //!
 //! The examples test the whole stack (daemon + shim + client) with no other app involved.
 
 mod client;
 mod error;
+mod waker;
 
 pub use client::{Client, Event, FrameMut, Screen};
 pub use error::{Error, Result};
+pub use waker::Waker;

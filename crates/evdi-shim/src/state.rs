@@ -18,17 +18,17 @@
 use std::collections::BTreeMap;
 use std::ffi::c_int;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 
 use dlbridge_proto::protocol::*;
-use dlbridge_proto::sys::{Seqpacket, Shm};
+use dlbridge_proto::sys::{EventFd, Seqpacket, Shm};
 use evdi_abi::{EvdiBuffer, EvdiMode, EvdiRect};
 
 use crate::edid;
 use crate::frames::Frames;
 use crate::log::{debug, info};
-use crate::sys::{EventFd, sealed_memfd};
+use crate::sys::sealed_memfd;
 
 /// DRM DPMS levels carried by the `dpms` event.
 pub const DPMS_ON: c_int = 0;
@@ -232,7 +232,7 @@ impl State {
 
     /// `evdi_get_event_ready`: the fd the daemon polls.
     pub fn event_fd(&self, key: u32) -> RawFd {
-        self.screens.get(&key).map_or(-1, |s| s.event.raw())
+        self.screens.get(&key).map_or(-1, |s| s.event.as_fd().as_raw_fd())
     }
 
     // --- client side (server thread only) ----------------------------------------------------
@@ -319,7 +319,8 @@ impl State {
         let added = ScreenAdded {
             msg: MSG_SCREEN_ADDED,
             screen: key,
-            serial: serial_field(&scr.serial),
+            serial: text_field(&scr.serial),
+            port: text_field(scr.name.strip_prefix("usb:").unwrap_or(&scr.name)),
             width: mode.width as u32,
             height: mode.height as u32,
             stride: mode.width as u32 * 4,

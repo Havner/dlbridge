@@ -70,6 +70,21 @@ const RETRY_MS: i32 = 5;
 const BAR_STEP: usize = 8;
 const BAR_WIDTH: usize = 32;
 
+/// `println!`/`eprintln!` that ignore write errors: a closed stdout/stderr (reader gone) must not
+/// panic, since with `panic = "abort"` that skips `Drop` and leaves the screens as they are.
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! eout {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(io::stderr(), $($arg)*);
+    }};
+}
+
 /// An open DRM card node; the `drm` crate's traits work on anything with an fd.
 struct Card(File);
 
@@ -285,7 +300,7 @@ impl Drop for Screen {
     /// the framebuffers and dumb buffers.
     fn drop(&mut self) {
         if let Err(e) = self.card.set_crtc(self.crtc, None, (0, 0), &[], None) {
-            eprintln!("{}: disable CRTC: {e}", self.name);
+            eout!("{}: disable CRTC: {e}", self.name);
         }
         for (db, fb) in self.bufs.drain(..) {
             let _ = self.card.destroy_framebuffer(fb);
@@ -342,7 +357,7 @@ fn run(args: Args, stop: &AtomicBool) -> Result<(), String> {
     let mut screens = Vec::new();
     for path in &paths {
         let screen = Screen::open(path, args.pattern)?;
-        println!("{}: driving", screen.name);
+        out!("{}: driving", screen.name);
         screens.push(screen);
     }
 
@@ -362,7 +377,7 @@ fn run(args: Args, stop: &AtomicBool) -> Result<(), String> {
         }
         if now - last_report >= interval {
             for s in &mut screens {
-                println!("{}: {}", s.name, s.stats.report(now - last_report));
+                out!("{}: {}", s.name, s.stats.report(now - last_report));
             }
             last_report = now;
         }
@@ -381,7 +396,7 @@ fn run(args: Args, stop: &AtomicBool) -> Result<(), String> {
     let elapsed = start.elapsed().as_secs_f64();
     for s in &screens {
         let frames = s.stats.total_frames;
-        println!("{}: total {frames} frames in {elapsed:.1} s = {:.1} fps",
+        out!("{}: total {frames} frames in {elapsed:.1} s = {:.1} fps",
             s.name, frames as f64 / elapsed);
     }
     Ok(())
@@ -392,13 +407,13 @@ fn main() -> ExitCode {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     if let Err(e) = ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed)) {
-        eprintln!("kms-bench: install Ctrl-C handler: {e}");
+        eout!("kms-bench: install Ctrl-C handler: {e}");
         return ExitCode::FAILURE;
     }
     match run(args, &stop) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("kms-bench: {e}");
+            eout!("kms-bench: {e}");
             ExitCode::FAILURE
         }
     }

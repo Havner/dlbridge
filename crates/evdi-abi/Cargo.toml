@@ -1,0 +1,9 @@
+[package]
+name = "evdi-abi"
+description = "The libevdi C ABI (types, callbacks, function signatures), mirrored from evdi_lib.h."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

@@ -231,10 +231,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "evdi-abi"
+version = "0.1.0"
+
+[[package]]
 name = "evdi-shim"
 version = "0.1.0"
 dependencies = [
  "dlbridge-proto",
+]
+
+[[package]]
+name = "evdi-trace"
+version = "0.1.0"
+dependencies = [
+ "evdi-abi",
+ "libc",
 ]
 
 [[package]]

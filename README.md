@@ -18,9 +18,13 @@ Status: early development, nothing works yet.
 ## Crates
 
 - `dlbridge-proto` - the wire format between the library and its clients.
+- `evdi-abi` - the libevdi C ABI (types, callbacks, function signatures), shared by the libraries
+  that implement it.
 - `evdi-shim` - the replacement `libevdi.so.1` loaded by the DisplayLink daemon.
 - `dlbridge` - the client library applications use to push frames, with test examples.
 - `kms-bench` - a baseline measurement of the stock path through the `evdi` kernel module.
+- `evdi-trace` - a diagnostic `libevdi.so.1` that forwards every call to the real libevdi and logs
+  it; built only on request, see `crates/evdi-trace/doc/`.
 
 DisplayLink is a trademark of Synaptics. This project is not affiliated with or endorsed by
 Synaptics, and does not include or redistribute any of its software.

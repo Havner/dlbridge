@@ -4,6 +4,16 @@
 resolver = "3"
 members = [
     "crates/dlbridge-proto",
+    "crates/evdi-abi",
+    "crates/evdi-shim",
+    "crates/dlbridge",
+    "crates/kms-bench",
+    "crates/evdi-trace",
+]
+# evdi-trace is a diagnostic tool, built only on request (cargo build -p evdi-trace).
+default-members = [
+    "crates/dlbridge-proto",
+    "crates/evdi-abi",
     "crates/evdi-shim",
     "crates/dlbridge",
     "crates/kms-bench",

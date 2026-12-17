@@ -1,0 +1,10 @@
+[package]
+name = "dlbridge"
+description = "Client library: push frames to DisplayLink screens through evdi-shim."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dlbridge-proto = { path = "../dlbridge-proto" }

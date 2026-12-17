@@ -1,0 +1,13 @@
+[package]
+name = "kms-bench"
+description = "Measure DisplayLink throughput through kernel evdi: drive an evdi DRM card directly via KMS."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap.workspace = true
+ctrlc.workspace = true
+drm.workspace = true
+libc.workspace = true

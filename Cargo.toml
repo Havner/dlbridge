@@ -1,0 +1,33 @@
+# dlbridge - drive DisplayLink-attached screens from an app, without a compositor (workspace root).
+# Build order follows the dependency graph; dlbridge-proto (the shared wire vocabulary) comes first.
+[workspace]
+resolver = "3"
+members = [
+    "crates/dlbridge-proto",
+    "crates/evdi-shim",
+    "crates/dlbridge",
+    "crates/kms-bench",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+version = "0.1.0"
+
+[workspace.dependencies]
+# CLI parsing for the bins (derive API, one-line --help per option).
+clap = { version = "4.6", features = ["derive"] }
+# Ctrl-C/SIGTERM -> AtomicBool, so HW probes stop through Drop instead of dying mid-state.
+ctrlc = { version = "3.5", features = ["termination"] }
+# Smithay's safe KMS bindings (modesetting, dumb buffers, page flips) for kms-bench.
+drm = "0.15"
+# Raw syscalls (poll(2) over several DRM fds at once).
+libc = "0.2"
+
+# evdi-shim runs inside DisplayLinkManager: a Rust panic must never unwind across its C ABI.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

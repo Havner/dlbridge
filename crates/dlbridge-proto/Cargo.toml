@@ -1,0 +1,9 @@
+[package]
+name = "dlbridge-proto"
+description = "Wire vocabulary between evdi-shim (inside DisplayLinkManager) and its dlbridge clients."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

@@ -1,0 +1,16 @@
+[package]
+name = "evdi-shim"
+description = "Drop-in libevdi.so.1 for DisplayLinkManager: serves frames from dlbridge clients, no kernel evdi."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Output is libevdi.so (installed as libevdi.so.1, the name the daemon dlopens); build.rs sets the
+# soname.
+[lib]
+name = "evdi"
+crate-type = ["cdylib"]
+
+[dependencies]
+dlbridge-proto = { path = "../dlbridge-proto" }
